@@ -1,0 +1,70 @@
+# Xcode プロジェクトの定義。 `xcodegen generate` で PDFUnlock.xcodeproj を生成する。
+name: PDFUnlock
+options:
+  bundleIdPrefix: com.local
+  deploymentTarget:
+    iOS: "15.0"
+  developmentLanguage: ja
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+targets:
+  PDFUnlock:
+    type: application
+    platform: iOS
+    sources:
+      - path: PDFUnlock
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.local.pdfunlock
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: PDFUnlock/Info.plist
+      properties:
+        CFBundleDisplayName: PDFロック解除
+        CFBundleDevelopmentRegion: ja
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        UILaunchScreen: {}
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        # 解除した PDF を「ファイル」App の「このiPad内 › PDFロック解除」に表示する
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
+        # 他のアプリの共有メニューから PDF を受け取る
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: PDF
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - com.adobe.pdf
+        ITSAppUsesNonExemptEncryption: false
+    scheme:
+      testTargets:
+        - PDFUnlockTests
+  PDFUnlockTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: PDFUnlockTests
+    dependencies:
+      - target: PDFUnlock
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.local.pdfunlock.tests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/PDFUnlock.app/PDFUnlock
+        BUNDLE_LOADER: $(TEST_HOST)

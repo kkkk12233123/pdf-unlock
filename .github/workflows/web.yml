@@ -1,0 +1,29 @@
+name: Web version (test)
+
+on:
+  push:
+    branches: ["**"]
+    paths: ["docs/**", "web/**", "PDFUnlockTests/Fixtures/**", ".github/workflows/web.yml"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install dependencies
+        run: npm ci
+      - name: docs/vendor matches the pinned qpdf-wasm package
+        run: npm run vendor && git diff --exit-code -- ../docs/vendor
+      - name: Install Playwright
+        run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - name: End-to-end test in Chromium
+        run: node test/e2e.cjs

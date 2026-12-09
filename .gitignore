@@ -1,0 +1,19 @@
+# XcodeGen で生成されるもの
+PDFUnlock.xcodeproj/
+PDFUnlock/Info.plist
+
+# ビルド成果物
+build/
+DerivedData/
+Payload/
+*.ipa
+*.xcresult
+*.log
+
+.DS_Store
+xcuserdata/
+.venv/
+__pycache__/
+
+# Web 版の開発用
+node_modules/
