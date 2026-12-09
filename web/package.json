@@ -1,0 +1,12 @@
+{
+  "name": "pdf-unlock-web",
+  "private": true,
+  "description": "PDFロック解除（Web版）。docs/ がそのまま公開されるサイト。",
+  "scripts": {
+    "vendor": "node scripts/vendor.mjs",
+    "test": "node test/e2e.mjs"
+  },
+  "devDependencies": {
+    "@neslinesli93/qpdf-wasm": "0.3.1"
+  }
+}
