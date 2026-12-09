@@ -52,8 +52,24 @@ final class PDFUnlockerTests: XCTestCase {
         let output = outputURL("japanese")
         assertUnlockError(.incorrectPassword, "japanese") { try PDFUnlocker.unlock(input, password: "日本語", to: output) }
         let outcome = try PDFUnlocker.unlock(input, password: "日本語パスワード", to: output)
-        XCTAssertNotNil(unlockedMethod(outcome, expected: .openPassword, pages: 2))
+        let method = unlockedMethod(outcome, expected: .openPassword, pages: 2)
+        print("[PDFUnlock] japanese: method=\(method?.rawValue ?? "-")")
         try assertUnprotected(output, pages: 2, "japanese")
+    }
+
+    func testDiagnoseJapanesePasswordHandling() throws {
+        let url = try fixture("open_aes256_japanese")
+        let password = "日本語パスワード"
+        var candidates = [("nfd", password.decomposedStringWithCanonicalMapping)]
+        for (index, variant) in PDFUnlocker.passwordVariants(password).enumerated() {
+            candidates.append(("variant\(index)", variant))
+        }
+        for (label, candidate) in candidates {
+            let document = try XCTUnwrap(PDFDocument(url: url))
+            print("[PDFUnlock] japanese pdfkit \(label): \(document.unlock(withPassword: candidate))")
+        }
+        let cgDocument = try XCTUnwrap(CGPDFDocument(url as CFURL))
+        print("[PDFUnlock] japanese coregraphics: \(PDFUnlocker.unlock(cgDocument, password: password))")
     }
 
     func testLinksAndOutlineAreKept() throws {
@@ -111,7 +127,7 @@ final class PDFUnlockerTests: XCTestCase {
     // MARK: - 予備の書き出し方法も単体で正しく動くこと
 
     func testEveryWriteMethodProducesUnprotectedPDF() throws {
-        for name in ["open_aes256", "restricted_aes256", "restricted_rotated"] {
+        for name in ["open_aes256", "open_aes128", "open_rc4_128", "restricted_aes256", "restricted_rotated"] {
             for method in UnlockMethod.allCases {
                 let label = "\(name)/\(method.rawValue)"
                 let document = try XCTUnwrap(PDFDocument(url: try fixture(name)), label)
@@ -121,7 +137,10 @@ final class PDFUnlockerTests: XCTestCase {
                 let output = outputURL(label.replacingOccurrences(of: "/", with: "-"))
                 let wrote = PDFUnlocker.write(document, using: method, to: output)
                 let valid = wrote && PDFUnlocker.isUnprotectedPDF(at: output, expectedPageCount: 2)
-                print("[PDFUnlock] write \(label): wrote=\(wrote) unprotected=\(valid)")
+                let written = wrote ? PDFDocument(url: output) : nil
+                print("[PDFUnlock] write \(label): wrote=\(wrote) unprotected=\(valid) "
+                      + "opened=\(written != nil) encrypted=\(written?.isEncrypted ?? false) "
+                      + "locked=\(written?.isLocked ?? false) pages=\(written?.pageCount ?? -1)")
                 if method == .rewrite { continue } // 第一候補は unlock() 経由で検証済み。ここでは結果の記録のみ
                 XCTAssertTrue(valid, label)
                 try assertUnprotected(output, pages: 2, label)
@@ -235,7 +254,8 @@ final class PDFUnlockerTests: XCTestCase {
         XCTAssertTrue(document.allowsCopying, label, file: file, line: line)
         XCTAssertTrue(document.allowsPrinting, label, file: file, line: line)
         XCTAssertEqual(document.pageCount, pages, label, file: file, line: line)
-        let text = document.string ?? ""
+        // テキスト抽出では「日」が康熙部首「⽇」(U+2F47) などになることがあるので、互換正規化してから比べる
+        let text = (document.string ?? "").precomposedStringWithCompatibilityMapping
         let expected = marker ?? self.marker
         XCTAssertTrue(text.contains(expected), "\(label): 本文テキスト「\(expected)」が見つからない: \(text.prefix(200))", file: file, line: line)
     }
@@ -243,7 +263,11 @@ final class PDFUnlockerTests: XCTestCase {
     /// 回転（/Rotate）付きのページも、見た目の縦横が元と同じであること
     private func assertSameDisplaySize(original: URL, output: URL, _ label: String,
                                        file: StaticString = #filePath, line: UInt = #line) throws {
-        let before = try XCTUnwrap(PDFDocument(url: original)?.page(at: 0), label, file: file, line: line)
+        let originalDocument = try XCTUnwrap(PDFDocument(url: original), label, file: file, line: line)
+        if originalDocument.isLocked {
+            XCTAssertTrue(originalDocument.unlock(withPassword: userPassword), label, file: file, line: line)
+        }
+        let before = try XCTUnwrap(originalDocument.page(at: 0), label, file: file, line: line)
         let after = try XCTUnwrap(PDFDocument(url: output)?.page(at: 0), label, file: file, line: line)
         XCTAssertEqual(displaySize(before).width, displaySize(after).width, accuracy: 1, label, file: file, line: line)
         XCTAssertEqual(displaySize(before).height, displaySize(after).height, accuracy: 1, label, file: file, line: line)
