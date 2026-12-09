@@ -1,0 +1,100 @@
+name: Build iPad app (IPA)
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write # タグ push 時に Release を作るため
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: "1"
+      HOMEBREW_NO_INSTALL_CLEANUP: "1"
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Xcode version
+        run: xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Run tests on iPad simulator
+        run: |
+          set -euo pipefail
+          UDID=$(xcrun simctl list devices available -j | python3 scripts/pick_simulator.py)
+          if ! xcodebuild test \
+              -project PDFUnlock.xcodeproj \
+              -scheme PDFUnlock \
+              -destination "id=$UDID" \
+              CODE_SIGNING_ALLOWED=NO > test.log 2>&1; then
+            grep -E "error:|failed|Failing|\[PDFUnlock\]" test.log || true
+            echo "----- tail of test.log -----"
+            tail -n 80 test.log
+            exit 1
+          fi
+          grep -E "Test Case .*(passed|failed)|\[PDFUnlock\]|Executed [0-9]+ test" test.log
+
+      - name: Build unsigned IPA
+        run: |
+          set -euo pipefail
+          if ! xcodebuild build \
+              -project PDFUnlock.xcodeproj \
+              -scheme PDFUnlock \
+              -configuration Release \
+              -sdk iphoneos \
+              -destination 'generic/platform=iOS' \
+              -derivedDataPath build \
+              CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" > build.log 2>&1; then
+            grep -E "error:" build.log || true
+            tail -n 80 build.log
+            exit 1
+          fi
+          grep -E "warning:" build.log | sort -u || true
+          APP=build/Build/Products/Release-iphoneos/PDFUnlock.app
+          test -x "$APP/PDFUnlock"
+          rm -rf Payload && mkdir Payload
+          cp -R "$APP" Payload/
+          zip -qry PDFUnlock.ipa Payload
+          ls -lh PDFUnlock.ipa
+          /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" -c "Print :CFBundleShortVersionString" -c "Print :MinimumOSVersion" "$APP/Info.plist"
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v5
+        with:
+          name: PDFUnlock-ipa
+          path: PDFUnlock.ipa
+          retention-days: 30
+
+      - name: Upload logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v5
+        with:
+          name: logs
+          path: |
+            test.log
+            build.log
+          if-no-files-found: ignore
+
+      - name: Publish GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" PDFUnlock.ipa \
+            --title "PDFロック解除 $GITHUB_REF_NAME" \
+            --notes "未署名の IPA です。Sideloadly や AltStore などで署名してインストールしてください。"
