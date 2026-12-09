@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- 外部への通信を一切許可しない（PDF やパスワードが端末の外に出ないことの保証） -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>PDFロック解除</title>
+  <meta name="description" content="パスワード付きのPDFから、ロックを外したPDFを作ります。処理はすべて端末内で行います。">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-180.png">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="PDF解除">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="theme-color" content="#1e40af">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="header">
+    <img class="header__icon" src="icons/icon-180.png" alt="" width="44" height="44">
+    <h1>PDFロック解除</h1>
+  </header>
+
+  <main>
+    <label id="drop" class="drop" for="file-input">
+      <svg class="drop__icon" viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M17 9V7a5 5 0 0 0-9.6-2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <rect x="4" y="9" width="16" height="12" rx="2.5" fill="currentColor"/>
+        <circle cx="12" cy="14.5" r="1.6" fill="#fff"/>
+        <path d="M12 15.5v2.2" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/>
+      </svg>
+      <span class="drop__title">PDFを選択</span>
+      <span class="drop__sub">パスワード付きのPDFを選ぶと、ロックを外したPDFを作ります。<br>ここへドラッグ＆ドロップすることもできます。</span>
+    </label>
+    <input id="file-input" class="visually-hidden" type="file" accept="application/pdf,.pdf" multiple>
+
+    <section id="results" class="card" hidden>
+      <div class="card__head">
+        <h2>結果</h2>
+        <button id="clear" type="button" class="button button--quiet">一覧を消去</button>
+      </div>
+      <ul id="jobs" class="jobs"></ul>
+    </section>
+
+    <section id="install-hint" class="card card--hint" hidden>
+      <h2>ホーム画面に追加すると便利です</h2>
+      <p>Safari の共有ボタン（□に↑）→「ホーム画面に追加」で、アプリのように起動できます。一度開けば、インターネットにつながっていなくても使えます。</p>
+    </section>
+
+    <section class="card">
+      <h2>使い方</h2>
+      <ol class="steps">
+        <li>「PDFを選択」からPDFを選びます（複数可）。</li>
+        <li>開くのにパスワードが必要なPDFは、そのパスワードを入力して「ロックを解除」を押します。印刷・コピー・編集の制限だけがかかったPDFは、パスワードなしで解除されます。</li>
+        <li>「共有・ファイルに保存」から「"ファイル"に保存」を選ぶと、ファイル App に保存できます。「ダウンロード」でも保存できます（ファイル App の「ダウンロード」フォルダ）。</li>
+      </ol>
+    </section>
+
+    <p class="note">処理はすべてこの端末の中で行われ、PDFやパスワードが外部に送信されることはありません。開くためのパスワードが分からないPDFは解除できません。自分で作成したPDFや、ロックを外す権利のあるPDFに使ってください。</p>
+  </main>
+
+  <footer class="footer">
+    <span id="offline-status"></span>
+    <span>PDFの処理に <a href="vendor/NOTICE.txt">qpdf</a>（Apache License 2.0）を使用しています。</span>
+  </footer>
+</body>
+</html>

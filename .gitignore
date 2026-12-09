@@ -14,3 +14,6 @@ Payload/
 xcuserdata/
 .venv/
 __pycache__/
+
+# Web 版の開発用
+node_modules/
