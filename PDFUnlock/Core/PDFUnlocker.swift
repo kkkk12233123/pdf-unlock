@@ -76,26 +76,50 @@ enum PDFUnlocker {
             return .notProtected
         case .openPassword:
             guard let password, !password.isEmpty else { throw UnlockError.passwordRequired }
-            guard document.unlock(withPassword: password) else { throw UnlockError.incorrectPassword }
+            if !passwordVariants(password).contains(where: { document.unlock(withPassword: $0) }) {
+                // PDFKit が受け付けない文字（日本語など）のパスワードは、CoreGraphics にバイト列で直接渡して試す。
+                // この経路ではページの内容を描き直して書き出す（注釈・リンクは残らない）。
+                guard let cgDocument = CGPDFDocument(input as CFURL), unlock(cgDocument, password: password) else {
+                    throw UnlockError.incorrectPassword
+                }
+                let pages = (0..<cgDocument.numberOfPages).compactMap { cgDocument.page(at: $0 + 1) }
+                return try writeVerified(protection: protection, pageCount: pages.count, to: output, attempts: [
+                    (.redraw, { writeRedrawn(pages: pages, info: [:], to: $0) }),
+                ])
+            }
         case .permissionsOnly:
             // 権限パスワードが分かっていれば使う（分からなくても解除はできる）
             if let password, !password.isEmpty {
-                _ = document.unlock(withPassword: password)
+                _ = passwordVariants(password).contains(where: { document.unlock(withPassword: $0) })
             }
         }
 
-        let pageCount = document.pageCount
+        return try writeVerified(
+            protection: protection,
+            pageCount: document.pageCount,
+            to: output,
+            attempts: UnlockMethod.allCases.map { method -> (UnlockMethod, (URL) -> Bool) in
+                (method, { write(document, using: method, to: $0) })
+            }
+        )
+    }
+
+    /// 書き出し方法を順に試し、検証に通った最初の結果を `output` に置く。
+    private static func writeVerified(
+        protection: PDFProtection,
+        pageCount: Int,
+        to output: URL,
+        attempts: [(UnlockMethod, (URL) -> Bool)]
+    ) throws -> UnlockOutcome {
         let fileManager = FileManager.default
         let workDirectory = fileManager.temporaryDirectory
             .appendingPathComponent("PDFUnlock-\(UUID().uuidString)", isDirectory: true)
         try fileManager.createDirectory(at: workDirectory, withIntermediateDirectories: true)
         defer { try? fileManager.removeItem(at: workDirectory) }
 
-        for method in UnlockMethod.allCases {
+        for (method, write) in attempts {
             let candidate = workDirectory.appendingPathComponent("\(method.rawValue).pdf")
-            guard write(document, using: method, to: candidate),
-                  isUnprotectedPDF(at: candidate, expectedPageCount: pageCount)
-            else { continue }
+            guard write(candidate), isUnprotectedPDF(at: candidate, expectedPageCount: pageCount) else { continue }
 
             if fileManager.fileExists(atPath: output.path) {
                 try fileManager.removeItem(at: output)
@@ -104,6 +128,35 @@ enum PDFUnlocker {
             return .unlocked(protection: protection, method: method, pageCount: pageCount)
         }
         throw UnlockError.writeFailed
+    }
+
+    /// PDFKit に渡すパスワードの候補。
+    /// PDFKit は文字列を Latin-1 系の 1 バイト文字として扱うことがあるため、
+    /// UTF-8（AES-256 の規格）と Shift_JIS（古い日本語ソフト）のバイト列を 1 バイト文字に読み替えたものも試す。
+    static func passwordVariants(_ password: String) -> [String] {
+        var variants = [password]
+        for encoding in [String.Encoding.utf8, .shiftJIS] {
+            if let data = password.data(using: encoding),
+               let reinterpreted = String(data: data, encoding: .isoLatin1),
+               !variants.contains(reinterpreted) {
+                variants.append(reinterpreted)
+            }
+        }
+        return variants
+    }
+
+    /// CoreGraphics でパスワードをバイト列（UTF-8、Shift_JIS の順）として試す。
+    static func unlock(_ document: CGPDFDocument, password: String) -> Bool {
+        if document.isUnlocked { return true }
+        for encoding in [String.Encoding.utf8, .shiftJIS] {
+            guard let data = password.data(using: encoding) else { continue }
+            let bytes = Array(data) + [0]
+            let unlocked = bytes.withUnsafeBufferPointer { buffer in
+                buffer.withMemoryRebound(to: CChar.self) { document.unlockWithPassword($0.baseAddress!) }
+            }
+            if unlocked { return true }
+        }
+        return false
     }
 
     /// 書き出した PDF が「暗号化されておらず、ページ数も元と同じ」かを読み直して確認する。
@@ -143,13 +196,15 @@ enum PDFUnlocker {
             if let title = attributes[PDFDocumentAttribute.titleAttribute] { info[kCGPDFContextTitle as String] = title }
             if let author = attributes[PDFDocumentAttribute.authorAttribute] { info[kCGPDFContextAuthor as String] = author }
         }
+        let pages = (0..<document.pageCount).compactMap { document.page(at: $0)?.pageRef }
+        guard pages.count == document.pageCount else { return false }
+        return writeRedrawn(pages: pages, info: info, to: url)
+    }
+
+    private static func writeRedrawn(pages: [CGPDFPage], info: [String: Any], to url: URL) -> Bool {
         guard let context = CGContext(url as CFURL, mediaBox: nil, info as CFDictionary) else { return false }
 
-        for index in 0..<document.pageCount {
-            guard let page = document.page(at: index)?.pageRef else {
-                context.closePDF()
-                return false
-            }
+        for page in pages {
             let box = CGPDFBox.cropBox
             let boxRect = page.getBoxRect(box)
             let rotation = ((Int(page.rotationAngle) % 360) + 360) % 360
